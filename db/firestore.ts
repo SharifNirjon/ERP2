@@ -2,10 +2,15 @@ import { initializeApp, getApps, cert, type App } from "firebase-admin/app";
 import { getFirestore, Firestore } from "firebase-admin/firestore";
 
 /**
- * When FIRESTORE_EMULATOR_HOST is set, the Admin SDK automatically routes
- * every call to the local emulator instead of production — no real
- * credentials needed, just a project id. Production needs a service account
- * (FIREBASE_SERVICE_ACCOUNT, the downloaded JSON as one env var).
+ * Three ways this resolves credentials, in order:
+ * 1. FIRESTORE_EMULATOR_HOST set → local emulator, no credentials needed at all.
+ * 2. FIREBASE_SERVICE_ACCOUNT set → explicit key, for running outside GCP
+ *    (a different host, your own machine against the real project, etc).
+ * 3. Neither set → Application Default Credentials. This is the path that
+ *    fires on Firebase App Hosting / Cloud Run / Cloud Functions: those
+ *    environments already have a service account attached, and the Admin
+ *    SDK finds it automatically with a bare initializeApp() — no key file,
+ *    nothing to paste into an env var.
  */
 function initAdminApp(): App {
   const existing = getApps();
@@ -16,13 +21,11 @@ function initAdminApp(): App {
   }
 
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT;
-  if (!serviceAccountJson) {
-    throw new Error(
-      "Neither FIRESTORE_EMULATOR_HOST nor FIREBASE_SERVICE_ACCOUNT is set. For local dev, run the emulator " +
-        "(npm run emulator) and set FIRESTORE_EMULATOR_HOST=localhost:8080 in .env.local."
-    );
+  if (serviceAccountJson) {
+    return initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) });
   }
-  return initializeApp({ credential: cert(JSON.parse(serviceAccountJson)) });
+
+  return initializeApp();
 }
 
 const globalForFirestore = globalThis as unknown as { firestoreDb?: Firestore };

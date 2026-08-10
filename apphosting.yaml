@@ -1,0 +1,20 @@
+# Firebase App Hosting config. See:
+# https://firebase.google.com/docs/app-hosting/configure
+
+runConfig:
+  minInstances: 0
+  maxInstances: 1
+
+env:
+  # Session cookies are signed with this — must be a real secret in
+  # production, not the dev placeholder in .env.local (which is gitignored
+  # and never reaches this file anyway).
+  - variable: SESSION_SECRET
+    secret: SESSION_SECRET
+    availability:
+      - RUNTIME
+
+# No FIRESTORE_EMULATOR_HOST and no FIREBASE_SERVICE_ACCOUNT here on purpose:
+# App Hosting's compute environment has its own service account, and
+# db/firestore.ts falls back to Application Default Credentials when
+# neither is set — nothing to configure for Firestore access itself.
