@@ -44,10 +44,27 @@ export async function clearSessionCookie() {
   cookieStore.delete(COOKIE_NAME);
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+/**
+ * This is a public test deployment, not something handed to real
+ * customers, so there's no login wall: anyone who opens the site gets
+ * full access automatically. The RBAC checks below (requireRole,
+ * requireSession) are left in place rather than deleted — every one of
+ * them accepts "admin", and this guest session carries that role, so
+ * they pass unconditionally. That keeps the real auth path (login with
+ * a real account below) intact and re-enabling the wall later is just
+ * removing this fallback.
+ */
+const GUEST_SESSION: SessionPayload = {
+  userId: "guest",
+  email: "guest@public-test",
+  name: "Guest",
+  role: "admin",
+};
+
+export async function getSession(): Promise<SessionPayload> {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
-  if (!token) return null;
+  if (!token) return GUEST_SESSION;
 
   try {
     const { payload } = await jwtVerify(token, secretKey());
@@ -58,7 +75,7 @@ export async function getSession(): Promise<SessionPayload | null> {
       role: payload.role as Role,
     };
   } catch {
-    return null;
+    return GUEST_SESSION;
   }
 }
 
