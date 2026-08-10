@@ -24,8 +24,21 @@ export interface ListTransactionsResult {
   pageSize: number;
 }
 
+/**
+ * The `at` field is a millisecond timestamp, but the UI's date filter takes
+ * a plain "YYYY-MM-DD" value (a native HTML date input) — so a range filter
+ * on it needs to compare against day boundaries, not parse the date string
+ * as a number. `lte` in particular means "through the end of that day", not
+ * its midnight instant, or a same-day transaction would be excluded.
+ */
+function dateBoundary(dateStr: string, edge: "start" | "end"): number {
+  const start = new Date(`${dateStr}T00:00:00`).getTime();
+  return edge === "start" ? start : start + 24 * 60 * 60 * 1000 - 1;
+}
+
 function matchesFilter(row: TransactionDoc, filter: TransactionFilter): boolean {
   const value = (row as unknown as Record<string, unknown>)[filter.key];
+  const isDateField = filter.key === "at";
   switch (filter.operator) {
     case "eq":
       return String(value ?? "") === filter.value;
@@ -34,13 +47,13 @@ function matchesFilter(row: TransactionDoc, filter: TransactionFilter): boolean 
     case "contains":
       return String(value ?? "").toLowerCase().includes((filter.value ?? "").toLowerCase());
     case "gt":
-      return Number(value) > Number(filter.value);
+      return Number(value) > (isDateField && filter.value ? dateBoundary(filter.value, "end") : Number(filter.value));
     case "gte":
-      return Number(value) >= Number(filter.value);
+      return Number(value) >= (isDateField && filter.value ? dateBoundary(filter.value, "start") : Number(filter.value));
     case "lt":
-      return Number(value) < Number(filter.value);
+      return Number(value) < (isDateField && filter.value ? dateBoundary(filter.value, "start") : Number(filter.value));
     case "lte":
-      return Number(value) <= Number(filter.value);
+      return Number(value) <= (isDateField && filter.value ? dateBoundary(filter.value, "end") : Number(filter.value));
     case "isEmpty":
       return value === null || value === undefined || value === "";
     case "isNotEmpty":

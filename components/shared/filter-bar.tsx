@@ -13,6 +13,7 @@ export interface FilterableField {
   key: string;
   label: string;
   filterOperators: FilterOperator[];
+  inputType?: "text" | "date";
 }
 
 export interface SimpleFilter {
@@ -122,7 +123,12 @@ export function FilterBar({
             </Select>
 
             {operator && !NO_VALUE_OPS.includes(operator) && (
-              <Input placeholder="Value" value={value} onChange={(e) => setValue(e.target.value)} />
+              <Input
+                type={selectedField?.inputType === "date" ? "date" : "text"}
+                placeholder="Value"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+              />
             )}
           </div>
           <DialogFooter>

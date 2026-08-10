@@ -17,6 +17,7 @@ const FILTERABLE_FIELDS: FilterableField[] = [
   { key: "direction", label: "Direction", filterOperators: ["eq"] },
   { key: "amount", label: "Amount", filterOperators: ["eq", "gt", "gte", "lt", "lte"] },
   { key: "formName", label: "Form", filterOperators: ["eq", "contains"] },
+  { key: "at", label: "Date", filterOperators: ["gte", "lte"], inputType: "date" },
 ];
 
 function formatDate(ms: number) {
