@@ -27,6 +27,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <Link href="/reports" className="hover:text-foreground">
               Reports
             </Link>
+            {session.role === "admin" && (
+              <Link href="/team" className="hover:text-foreground">
+                Team
+              </Link>
+            )}
           </nav>
         </div>
         <div className="flex items-center gap-3 text-sm">
