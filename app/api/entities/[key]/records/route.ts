@@ -20,8 +20,10 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const filters: RecordFilter[] | undefined = filtersRaw
       ? (JSON.parse(filtersRaw) as { key: string; operator: FilterOperator; value?: string }[])
       : undefined;
+    const sortKey = url.searchParams.get("sortKey") ?? undefined;
+    const sortDir = url.searchParams.get("sortDir") === "desc" ? "desc" : url.searchParams.get("sortDir") === "asc" ? "asc" : undefined;
 
-    const result = await listRecords(entity.id, { search, page, pageSize, filters });
+    const result = await listRecords(entity.id, { search, page, pageSize, filters, sortKey, sortDir });
     return NextResponse.json(result);
   } catch (err) {
     return apiError(err);

@@ -1,5 +1,4 @@
 import "server-only";
-import type { Query, DocumentData } from "firebase-admin/firestore";
 import { db } from "@/db/firestore";
 import { COLLECTIONS, type TransactionDoc } from "@/db/types";
 import { requireSession } from "@/lib/auth/session";
@@ -25,20 +24,11 @@ export interface ListTransactionsResult {
   pageSize: number;
 }
 
-const FIRESTORE_OPS: Partial<Record<FilterOperator, FirebaseFirestore.WhereFilterOp>> = {
-  eq: "==",
-  neq: "!=",
-  gt: ">",
-  gte: ">=",
-  lt: "<",
-  lte: "<=",
-};
-const RANGE_OPS: FilterOperator[] = ["gt", "gte", "lt", "lte"];
-const NUMERIC_KEYS = ["amount", "balanceAfter", "at"];
-
 function matchesFilter(row: TransactionDoc, filter: TransactionFilter): boolean {
   const value = (row as unknown as Record<string, unknown>)[filter.key];
   switch (filter.operator) {
+    case "eq":
+      return String(value ?? "") === filter.value;
     case "neq":
       return String(value ?? "") !== filter.value;
     case "contains":
@@ -60,38 +50,23 @@ function matchesFilter(row: TransactionDoc, filter: TransactionFilter): boolean 
   }
 }
 
-/** Same one-range-filter-per-query + in-memory-fallback pattern as listRecords — see README for why. */
+/**
+ * Same reasoning as listRecords: any Firestore-side filter combined with
+ * the `at desc` ordering needs a composite index, and report filters are
+ * user-defined at runtime so there's no fixed set to pre-declare. Fetches
+ * the whole ledger unfiltered (a single collection scan, no where/orderBy)
+ * and does every filter, search, and sort in memory. Fine for a small
+ * business's transaction volume; would need a real query layer at scale.
+ */
 export async function listTransactions(options: ListTransactionsOptions = {}): Promise<ListTransactionsResult> {
   await requireSession();
   const page = options.page ?? 1;
   const pageSize = options.pageSize ?? 50;
 
-  let query: Query<DocumentData> = db.collection(COLLECTIONS.transactions);
-
-  let rangeFilterUsed = false;
-  const leftoverFilters: TransactionFilter[] = [];
-  for (const filter of options.filters ?? []) {
-    const isRange = RANGE_OPS.includes(filter.operator);
-    if (isRange && rangeFilterUsed) {
-      leftoverFilters.push(filter);
-      continue;
-    }
-    const op = FIRESTORE_OPS[filter.operator];
-    if (!op) {
-      leftoverFilters.push(filter);
-      continue;
-    }
-    const value = NUMERIC_KEYS.includes(filter.key) && !Number.isNaN(Number(filter.value)) ? Number(filter.value) : filter.value;
-    query = query.where(filter.key, op, value);
-    if (isRange) rangeFilterUsed = true;
-  }
-
-  query = query.orderBy("at", "desc");
-
-  const snap = await query.get();
+  const snap = await db.collection(COLLECTIONS.transactions).get();
   let rows = snap.docs.map((d) => d.data() as TransactionDoc);
 
-  for (const filter of leftoverFilters) {
+  for (const filter of options.filters ?? []) {
     rows = rows.filter((r) => matchesFilter(r, filter));
   }
 
@@ -99,6 +74,8 @@ export async function listTransactions(options: ListTransactionsOptions = {}): P
     const needle = options.search.toLowerCase();
     rows = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(needle));
   }
+
+  rows = rows.slice().sort((a, b) => b.at - a.at);
 
   const total = rows.length;
   const paged = rows.slice((page - 1) * pageSize, page * pageSize);

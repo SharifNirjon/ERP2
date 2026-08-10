@@ -31,70 +31,51 @@ export interface ListRecordsResult {
   pageSize: number;
 }
 
-const FIRESTORE_OPS: Partial<Record<FilterOperator, FirebaseFirestore.WhereFilterOp>> = {
-  eq: "==",
-  neq: "!=",
-  gt: ">",
-  gte: ">=",
-  lt: "<",
-  lte: "<=",
-};
-const RANGE_OPS: FilterOperator[] = ["gt", "gte", "lt", "lte"];
-
 function uniqueLookupId(entityId: string, fieldKey: string, value: unknown): string {
   return `${entityId}__${fieldKey}__${encodeURIComponent(String(value))}`;
 }
 
 /**
- * Firestore allows range/inequality (>,>=,<,<=,!=) filters on only ONE field
- * per query, and has no free-text search at all. This applies at most one
- * range filter (plus any number of equality filters) natively; anything
- * beyond that, plus `search` and any additional range filters, is applied
- * in-memory on the page's results. That's a real scalability limit — fine
- * for this app's size, wrong for a large collection (would need a search
- * service like Algolia/Typesense for that case).
+ * Firestore requires a manually-declared composite index for any query that
+ * combines an equality filter with an orderBy (or a second filter) on a
+ * different field — and since fields here are entirely user-defined at
+ * runtime, there's no fixed set of indexes that could ever be pre-declared
+ * for them. So this only ever does the one thing Firestore can always serve
+ * from its automatic per-field indexes — a single equality filter on
+ * `entityId` — and does every other filter, search, and sort in memory.
+ * That's a real scalability limit (the whole entity is fetched every list
+ * call) — fine for this app's size, wrong for a large collection (would
+ * need a search service like Algolia/Typesense for that case).
  */
 export async function listRecords(entityId: string, options: ListRecordsOptions = {}): Promise<ListRecordsResult> {
   await requireSession();
   const page = options.page ?? 1;
   const pageSize = options.pageSize ?? 50;
 
-  let query: Query<DocumentData> = db.collection(COLLECTIONS.records).where("entityId", "==", entityId).where("deletedAt", "==", null);
-
-  let rangeFilterUsed = false;
-  const leftoverFilters: RecordFilter[] = [];
-  for (const filter of options.filters ?? []) {
-    const isRange = RANGE_OPS.includes(filter.operator);
-    if (isRange && rangeFilterUsed) {
-      leftoverFilters.push(filter);
-      continue;
-    }
-    const op = FIRESTORE_OPS[filter.operator];
-    if (!op) {
-      leftoverFilters.push(filter);
-      continue;
-    }
-    const value = filter.value !== undefined && !Number.isNaN(Number(filter.value)) ? Number(filter.value) : filter.value;
-    query = query.where(`data.${filter.key}`, op, value);
-    if (isRange) rangeFilterUsed = true;
-  }
-
-  if (options.sortKey) {
-    query = query.orderBy(`data.${options.sortKey}`, options.sortDir ?? "asc");
-  } else {
-    query = query.orderBy("createdAt", "desc");
-  }
-
+  const query: Query<DocumentData> = db.collection(COLLECTIONS.records).where("entityId", "==", entityId);
   const snap = await query.get();
-  let rows = snap.docs.map((d) => d.data() as RecordDoc);
+  let rows = snap.docs.map((d) => d.data() as RecordDoc).filter((r) => r.deletedAt === null);
 
-  for (const filter of leftoverFilters) {
+  for (const filter of options.filters ?? []) {
     rows = rows.filter((r) => matchesFilter(r, filter));
   }
 
   if (options.search) {
     const needle = options.search.toLowerCase();
     rows = rows.filter((r) => JSON.stringify(r.data).toLowerCase().includes(needle));
+  }
+
+  if (options.sortKey) {
+    const key = options.sortKey;
+    const dir = options.sortDir === "desc" ? -1 : 1;
+    rows = rows.slice().sort((a, b) => {
+      const av = a.data[key];
+      const bv = b.data[key];
+      if (av === bv) return 0;
+      return (av ?? "") > (bv ?? "") ? dir : -dir;
+    });
+  } else {
+    rows = rows.slice().sort((a, b) => b.createdAt - a.createdAt);
   }
 
   const total = rows.length;
@@ -106,6 +87,8 @@ export async function listRecords(entityId: string, options: ListRecordsOptions 
 function matchesFilter(record: RecordDoc, filter: RecordFilter): boolean {
   const value = record.data[filter.key];
   switch (filter.operator) {
+    case "eq":
+      return String(value ?? "") === filter.value;
     case "neq":
       return String(value ?? "") !== filter.value;
     case "contains":
