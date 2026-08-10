@@ -30,6 +30,14 @@ export interface EntityDoc {
   icon: string | null;
   isSystem: boolean;
   createdAt: number;
+  /**
+   * Denormalized count of active (non-deleted) records, maintained by
+   * createRecord/softDeleteRecord. Avoids running one COUNT query per
+   * entity on every Entities page load — Firestore has no GROUP BY, so
+   * without this the page did N extra round-trips for N entities.
+   * Missing/undefined on older docs — treat as 0.
+   */
+  recordCount?: number;
 }
 
 export interface FieldDoc {

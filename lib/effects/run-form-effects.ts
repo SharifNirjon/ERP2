@@ -1,5 +1,6 @@
 import "server-only";
 import Decimal from "decimal.js";
+import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/db/firestore";
 import { COLLECTIONS, type FieldDoc, type EffectSelector } from "@/db/types";
 import { requireRole } from "@/lib/auth/session";
@@ -174,6 +175,8 @@ export async function submitForm(formKey: string, input: SubmitFormInput): Promi
       deletedAt: null,
     });
 
+    tx.update(db.collection(COLLECTIONS.entities).doc(form.entityId), { recordCount: FieldValue.increment(1) });
+
     if (hasLines) {
       coercedLines.forEach((lineData, i) => {
         const dataWithRef = { ...lineData, [form.lineItemsRefFieldKey!]: { recordId: headerRef.id, label: headerLabel } };
@@ -187,6 +190,7 @@ export async function submitForm(formKey: string, input: SubmitFormInput): Promi
           deletedAt: null,
         });
       });
+      tx.update(db.collection(COLLECTIONS.entities).doc(form.lineItemsEntityId!), { recordCount: FieldValue.increment(coercedLines.length) });
     }
 
     // Merge multiple deltas to the same target field into one write —

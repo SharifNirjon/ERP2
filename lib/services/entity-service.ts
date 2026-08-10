@@ -10,29 +10,18 @@ export interface EntityWithCount extends EntityDoc {
 }
 
 /**
- * Firestore has no GROUP BY, so record counts are one aggregation query
- * (`.count()`) per entity rather than a single joined query. Fine at the
- * scale this app targets; would need a maintained counter field for very
- * large numbers of entities.
+ * Firestore has no GROUP BY, so record counts can't come from a single
+ * joined query — but they also don't need a query at all: `recordCount` is
+ * maintained on the entity doc itself (see createRecord/softDeleteRecord),
+ * so this is one query total, not one per entity.
  */
 export async function listEntities(): Promise<EntityWithCount[]> {
   await requireSession();
   const snap = await db.collection(COLLECTIONS.entities).orderBy("name").get();
-  const entities = snap.docs.map((d) => d.data() as EntityDoc);
-
-  const withCounts = await Promise.all(
-    entities.map(async (entity) => {
-      const countSnap = await db
-        .collection(COLLECTIONS.records)
-        .where("entityId", "==", entity.id)
-        .where("deletedAt", "==", null)
-        .count()
-        .get();
-      return { ...entity, recordCount: countSnap.data().count };
-    })
-  );
-
-  return withCounts;
+  return snap.docs.map((d) => {
+    const entity = d.data() as EntityDoc;
+    return { ...entity, recordCount: entity.recordCount ?? 0 };
+  });
 }
 
 export async function getEntityByKey(key: string): Promise<EntityDoc | null> {
@@ -73,6 +62,7 @@ export async function createEntity(input: CreateEntityInput): Promise<EntityDoc>
     icon: input.icon ?? null,
     isSystem: false,
     createdAt: Date.now(),
+    recordCount: 0,
   };
   await ref.set(entity);
   return entity;

@@ -1,5 +1,6 @@
 import "server-only";
 import type { Query, DocumentData } from "firebase-admin/firestore";
+import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/db/firestore";
 import { COLLECTIONS, type FieldDoc, type RecordDoc } from "@/db/types";
 import { requireRole, requireSession } from "@/lib/auth/session";
@@ -180,6 +181,7 @@ export async function createRecord(entityId: string, rawData: Record<string, unk
     };
     tx.set(recordRef, record);
     lookupRefs.forEach((ref) => tx.set(ref, { recordId: recordRef.id }));
+    tx.update(db.collection(COLLECTIONS.entities).doc(entityId), { recordCount: FieldValue.increment(1) });
   });
 
   return (await recordRef.get()).data() as RecordDoc;
@@ -253,5 +255,6 @@ export async function softDeleteRecord(recordId: string): Promise<void> {
     uniqueFields.forEach((f) => {
       tx.delete(db.collection(COLLECTIONS.uniqueLookups).doc(uniqueLookupId(before.entityId, f.key, before.data[f.key])));
     });
+    tx.update(db.collection(COLLECTIONS.entities).doc(before.entityId), { recordCount: FieldValue.increment(-1) });
   });
 }
